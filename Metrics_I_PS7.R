@@ -86,13 +86,14 @@ plot_1 <- ggplot(df_long, aes(x = factor(X), y = Y)) +
   facet_wrap(~Variable) +
   theme_minimal()
 
+print(plot_1)
+
 ggsave(
   filename = "jitter_plot.pdf",
   plot     = plot_1,
   width    = 8,
   height   = 6
 )
-
 
 
 ##### a #####
@@ -113,6 +114,7 @@ coef_tbl <- tibble(
   se_classical = sqrt(diag(vcov_classical)),
   se_HC2       = sqrt(diag(vcov_hc2))
 ) 
+
 
 # Print coefficients # 
 
@@ -147,6 +149,7 @@ df$h <- hatvalues(model)
 sum_influence <- df %>%
   group_by(X1, X2) %>%
   summarise(
+    n = n(), 
     mean_resid = mean(u),
     mean_h = mean(h),
     .groups = "drop"
@@ -160,6 +163,7 @@ print(kable(sum_influence,
             caption = "Leverage and residuals among X1 and X2"))
 
 ### b ####
+
 theta_null <- 2
 beta1_hat <- coef(model)[2]
 beta2_hat <- coef(model)[3]
@@ -198,7 +202,6 @@ ggsave(
   width    = 8,
   height   = 6
 )
-
 
 #### d ####
 
@@ -373,6 +376,7 @@ summary_tbl <- tibble(
   boot_mean = sapply(results, `[[`, "mean_boot")
 )
 
+
 print(kable(summary_tbl,
             format = "latex",
             booktabs = TRUE,
@@ -388,8 +392,6 @@ t_test_f_1 <- (beta1_hat - 3)/se_boot_beta1
 
 p_value_test_f_1 <- 2 * (1 - pnorm(abs(t_test_f_1)))
 
-
-
 #### bootstrap the estimates #### 
 
 
@@ -403,28 +405,6 @@ df_work <- df       # your data frame (already in environment)
 # -------------------------------
 
 set.seed(seed)
-
-# Fit full-sample model
-full_mod <- lm(formula, data = df_work)
-coefs_full <- coef(full_mod)
-if (!coef_name %in% names(coefs_full)) stop("Coefficient ", coef_name, " not found in full model.")
-
-beta1_full <- as.numeric(coefs_full[coef_name])
-
-# Analytical SEs and observed t-statistics
-vcov_class_full <- vcov(full_mod)
-se_class_full <- sqrt(diag(vcov_class_full))[coef_name]
-
-vcov_hc2_full <- vcovHC(full_mod, type = "HC2")
-se_hc2_full <- sqrt(diag(vcov_hc2_full))[coef_name]
-
-t_obs_class <- (beta1_full - null_val) / se_class_full
-t_obs_hc2   <- (beta1_full - null_val) / se_hc2_full
-
-cat("Full-sample results:\n")
-cat(sprintf(" beta1_hat = %g\n", beta1_full))
-cat(sprintf(" se_classical = %g,  t_obs_class = %g\n", se_class_full, t_obs_class))
-cat(sprintf(" se_HC2       = %g,  t_obs_HC2   = %g\n\n", se_hc2_full, t_obs_hc2))
 
 # Prepare storage for bootstrap t-statistics and raw beta1
 t_class_vec <- rep(NA_real_, B)
@@ -474,6 +454,10 @@ t_class_success <- t_class_vec[is.finite(t_class_vec)]
 t_hc2_success   <- t_hc2_vec[is.finite(t_hc2_vec)]
 beta1_success   <- beta1_vec[is.finite(beta1_vec)]
 
+summary(t_class_success)
+summary(t_hc2_success)
+
+
 cat("Bootstrap draw counts:\n")
 cat(sprintf(" requested B = %d\n", B))
 cat(sprintf(" successful draws for classical t-stat: %d (failed = %d)\n",
@@ -481,25 +465,102 @@ cat(sprintf(" successful draws for classical t-stat: %d (failed = %d)\n",
 cat(sprintf(" successful draws for HC2 t-stat:       %d (failed = %d)\n\n",
             length(t_hc2_success), B - length(t_hc2_success)))
 
-# Compute bootstrap p-values (two-sided): proportion of |t_b| >= |t_obs|
-pval_boot_class <- mean(abs(t_class_success) >= abs(t_obs_class), na.rm = TRUE)
-pval_boot_hc2   <- mean(abs(t_hc2_success) >= abs(t_obs_hc2), na.rm = TRUE)
+mean(abs(t_hc2_success))
+mean(abs(t_class_success))
 
-# Also report bootstrap s.d. of beta1 (not studentized)
-boot_se_beta1 <- sd(beta1_success, na.rm = TRUE)
+## Compute p-values from bootstrap 2 ## 
 
-cat("Bootstrap-based results (two-sided p-values):\n")
-cat(sprintf(" Classical t: observed t = %g, bootstrap p-value = %g\n", t_obs_class, pval_boot_class))
-cat(sprintf(" HC2     t: observed t = %g, bootstrap p-value = %g\n", t_obs_hc2, pval_boot_hc2))
-cat(sprintf(" SD(beta1) across successful draws = %g\n", boot_se_beta1))
+p_value_test_f_2 <- mean(abs(t_class_success) >= abs(t_test_f_1))
+p_value_test_f_3 <- mean(abs(t_hc2_success) >= abs(t_test_f_1))in 99
 
-# Extra: show quantiles of bootstrap t-statistics (diagnostic)
-cat("\nDiagnostics (quantiles of bootstrap t-statistics):\n")
-print(tibble::tibble(
-  quantile = c(0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99),
-  t_class = as.numeric(quantile(t_class_success, probs = c(0.01,0.05,0.25,0.5,0.75,0.95,0.99))),
-  t_hc2   = as.numeric(quantile(t_hc2_success,   probs = c(0.01,0.05,0.25,0.5,0.75,0.95,0.99)))
-))
+sum_p_values <- tibble(
+  Method = c("Bootstrap SE", "Bootsrtap T-stat classical", "Bootstrap T-stat HC2"), 
+  `P-value` = c(p_value_test_f_1, p_value_test_f_2, p_value_test_f_3))
+
+print(kable(sum_p_values,
+            format = "latex",
+            booktabs = TRUE,
+            digits = 10,
+            caption = "Bootstrap p-values"))
 
 
+#### g ####
 
+# Normal / bootstrap-SE CI (symmetric) =========
+ci_normal <- c(beta1_hat - 1.96 * se_boot_beta1, beta1_hat + 1.96 * se_boot_beta1 )
+
+# Percentile CI #
+alpha <- 0.05
+beta1_boot_10000 <- results[[4]]$beta1_boot
+ci_perc <- quantile(beta1_boot_10000, probs = c(alpha/2, 1 - alpha/2), na.rm = TRUE, type = 6)
+
+# Summary  ci -values # 
+ci_table <- tibble(
+  Method = c("Bootstrap percentile", "Bootstrap Normal"),
+  `Lower bound` = c(ci_perc[1], ci_normal[1]),
+  `Upper bound` = c(ci_perc[2], ci_normal[2])
+)
+
+print(kable(ci_table,
+            format = "latex",
+            booktabs = TRUE,
+            digits = 10,
+            caption = "Bootstrap confidence interval"))
+
+
+#### h ##### 
+
+# Estimate new and simpler model # 
+
+model_simple <- lm(Y ~ X1, data = df)
+
+beta1_hat_h <- coef(model_simple)["X1"]
+se_hat_h <- sqrt(vcov(model_simple)["X1","X1"])
+
+t_obs_h <- (beta1_hat_h - 3.5) / se_hat_h
+
+ # Null imposed income # 
+beta_null_h <- 3.5
+Y_null_h <- df$Y - beta_null_h * df$X1
+
+# Rerandomize the treatment # 
+
+set.seed(123)
+
+B_h <- 10000
+n <- nrow(df)
+
+beta_rand <- numeric(B_h)
+t_rand <- numeric(B_h)
+
+for (b in 1:B_h) {
+  
+  # permute treatment (keep treated count fixed)
+  X1_perm <- sample(df$X1, replace = FALSE)
+  
+  # regression under null outcome
+  mod_b <- lm(Y_null_h ~ X1_perm)
+  
+  beta_b <- coef(mod_b)["X1_perm"]
+  se_b <- sqrt(vcov(mod_b)["X1_perm","X1_perm"])
+  
+  beta_rand[b] <- beta_b
+  t_rand[b] <- beta_b / se_b   # under null, coefficient should be 0
+}
+
+# Compute RBI p-values # 
+
+p_rand_c <- mean(abs(beta_rand) >= abs(beta1_hat_h - beta_null_h))
+p_rand_c <- mean(abs(t_rand) >= abs(t_obs_h))
+
+RBI_results <- tibble(
+  Method = c("Rand-c", 
+             "Rand-t"),
+  `P-value` = c(p_rand_c, p_rand_t)
+)
+
+print(kable(RBI_results,
+            format = "latex",
+            booktabs = TRUE,
+            digits = 10,
+            caption = "RBI p-values"))
